@@ -2,7 +2,8 @@
 //! a title with its subtitle beside it, and the kind of thing it is at the far end.
 
 use crownui::prelude::{
-    AnyView, Listeners, Runtime, Styled, TRANSPARENT, View, bind, hstack, icon, keyed, text, vstack,
+    AnyView, Listeners, Runtime, ScrollOptions, Styled, TRANSPARENT, View, bind, hstack, icon,
+    keyed, lazy_list, text, vstack,
 };
 
 use super::{
@@ -30,11 +31,45 @@ pub fn fitted(runtime: &mut Runtime, launcher: Launcher) -> Vec<Section> {
 /// The hit of the highlighted row, if any row is shown.
 pub fn selected_hit(runtime: &mut Runtime, launcher: Launcher) -> Option<Hit> {
     let index = launcher.selection.get(runtime).0;
+    if launcher
+        .query
+        .with(runtime, |query| query.trim().is_empty())
+    {
+        return launcher.results.with(runtime, |results| {
+            results
+                .sections
+                .iter()
+                .flat_map(|section| section.rows.iter())
+                .nth(index)
+                .map(|row| row.hit.clone())
+        });
+    }
     fitted(runtime, launcher)
         .into_iter()
         .flat_map(|section| section.rows)
         .nth(index)
         .map(|row| row.hit)
+}
+
+/// The rows the selection can reach: every listed app while the field is empty, the fitted
+/// rows of a search.
+pub fn selectable_rows(runtime: &mut Runtime, launcher: Launcher) -> usize {
+    if launcher
+        .query
+        .with(runtime, |query| query.trim().is_empty())
+    {
+        return launcher.results.with(runtime, |results| {
+            results
+                .sections
+                .iter()
+                .map(|section| section.rows.len())
+                .sum()
+        });
+    }
+    fitted(runtime, launcher)
+        .iter()
+        .map(|section| section.rows.len())
+        .sum()
 }
 
 /// What a hit is, as the row's far end and the footer name it.
@@ -49,9 +84,21 @@ pub fn results(launcher: Launcher) -> impl View {
     keyed(
         move |runtime| {
             let query = launcher.query.get(runtime);
-            (query, fitted(runtime, launcher))
+            if query.trim().is_empty() {
+                let name = launcher.results.with(runtime, |results| {
+                    results.sections.first().map(|section| section.name.clone())
+                });
+                return (query, name, Vec::new());
+            }
+            (query, None, fitted(runtime, launcher))
         },
-        move |_, (_, sections)| -> AnyView {
+        move |_, (query, name, sections)| -> AnyView {
+            if query.trim().is_empty() {
+                return match name {
+                    Some(name) => all_apps(launcher, name),
+                    None => empty(launcher),
+                };
+            }
             if sections.is_empty() {
                 return empty(launcher);
             }
@@ -78,6 +125,33 @@ pub fn results(launcher: Launcher) -> impl View {
     .min_h(0.0)
     .p(LIST_PADDING)
     .overflow_hidden()
+}
+
+/// Every installed app behind the empty field, in a lazy list that mounts only the rows in
+/// view, so only their icons are decoded and a large catalog opens as fast as a small one.
+fn all_apps(launcher: Launcher, name: String) -> AnyView {
+    let list = lazy_list(
+        launcher.list_count,
+        launcher.list_revision,
+        ROW,
+        move |cx, index| {
+            let row = launcher.results.with(cx, |results| {
+                results
+                    .sections
+                    .first()
+                    .and_then(|section| section.rows.get(index).cloned())
+            });
+            row.map(|row| result_row(launcher, row, index))
+                .unwrap_or_else(|| vstack(()).boxed())
+        },
+    )
+    .scroll_handle(launcher.list_scroll)
+    .flex_1()
+    .min_h(0.0);
+    vstack((header(launcher, name), list))
+        .w_full()
+        .h_full()
+        .boxed()
 }
 
 fn empty(launcher: Launcher) -> AnyView {

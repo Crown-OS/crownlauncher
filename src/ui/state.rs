@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use crownui::{
     ext::ImageId,
     kit::{Theme, ThemeMode},
-    prelude::{Capabilities, Cx, Runtime, Signal, Store},
+    prelude::{Capabilities, Cx, Runtime, ScrollHandle, Signal, Store},
 };
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -46,6 +46,12 @@ pub struct Launcher {
     pub query: Signal<String>,
     pub results: Signal<Results>,
     pub selection: Signal<Selection>,
+    /// The rows of the empty-query list: every installed app.
+    pub list_count: Signal<usize>,
+    /// Bumped when the empty-query list's rows change, so its visible rows rebuild.
+    pub list_revision: Signal<u64>,
+    /// Scrolls the empty-query list, e.g. to keep the selected row in view.
+    pub list_scroll: ScrollHandle,
     pub icons: Signal<HashMap<AppIcon, ImageId>>,
     pub requested: Store<HashSet<AppIcon>>,
     pub plugins: Store<Option<UnboundedSender<PluginCommand>>>,
@@ -69,6 +75,9 @@ impl Launcher {
             query: cx.signal(String::new()),
             results: cx.signal(Results::default()),
             selection: cx.signal(Selection::default()),
+            list_count: cx.signal(0),
+            list_revision: cx.signal(0),
+            list_scroll: ScrollHandle::new(cx),
             icons: cx.signal(HashMap::new()),
             requested: cx.store(HashSet::new()),
             plugins: cx.store(None),
