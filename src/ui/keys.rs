@@ -6,7 +6,7 @@ use crownui::{
 use super::{
     activate::activate,
     query::edit,
-    results::{fitted, selected_hit},
+    results::{selectable_rows, selected_hit},
     state::Launcher,
     visibility,
 };
@@ -59,16 +59,13 @@ pub fn down(cx: &mut Cx, launcher: Launcher, event: &mut Event<KeyboardEvent>) {
     event.prevent_default();
 }
 
-fn shown_rows(cx: &mut Cx, launcher: Launcher) -> usize {
-    fitted(cx, launcher)
-        .iter()
-        .map(|section| section.rows.len())
-        .sum()
-}
-
 fn step(cx: &mut Cx, launcher: Launcher, by: isize) {
-    let rows = shown_rows(cx, launcher);
+    let rows = selectable_rows(cx, launcher);
     launcher
         .selection
         .update(cx, |selection| *selection = selection.step(by, rows));
+    if !launcher.searching(cx) {
+        let index = launcher.selection.get(cx).0;
+        launcher.list_scroll.ensure_visible(cx, index);
+    }
 }
