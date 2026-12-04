@@ -1,5 +1,5 @@
-//! The band along the bottom of the window: the crown on the left, and on the right what Enter
-//! does to the highlighted row.
+//! The band along the bottom of the window: on the right what Enter does to the highlighted
+//! row.
 
 use crownui::prelude::{Runtime, Styled, View, bind, hstack, icon, text, vstack};
 
@@ -11,7 +11,6 @@ use super::{
 use crate::search::Hit;
 
 const INSET: f32 = 14.0;
-const MARK: f32 = 17.0;
 const LABEL: f32 = 13.0;
 const KEYCAP: f32 = 22.0;
 const KEY_GLYPH: f32 = 12.0;
@@ -53,14 +52,10 @@ pub fn footer(launcher: Launcher) -> impl View {
     let primary = hstack((label, enter))
         .items_center()
         .hidden(bind(move |runtime| action(runtime).is_none()));
-    hstack((
-        lucide(launcher, "crown", MARK),
-        vstack(()).flex_1(),
-        primary,
-    ))
-    .w_full()
-    .h(FOOTER_HEIGHT)
-    .px(INSET)
-    .items_center()
-    .bg(bind(move |runtime| launcher.palette(runtime).footer))
+    hstack((vstack(()).flex_1(), primary))
+        .w_full()
+        .h(FOOTER_HEIGHT)
+        .px(INSET)
+        .items_center()
+        .bg(bind(move |runtime| launcher.palette(runtime).footer))
 }
