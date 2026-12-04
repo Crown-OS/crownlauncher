@@ -158,4 +158,19 @@ mod tests {
             .collect();
         assert_eq!(names, ["Atom", "blender"]);
     }
+
+    #[test]
+    fn an_empty_query_without_a_limit_lists_all_apps() {
+        let catalog = Catalog::new(vec![
+            app("zed", "Zed"),
+            app("blender", "blender"),
+            app("atom", "Atom"),
+        ]);
+        let names: Vec<_> = catalog
+            .search(&Query::new(""), usize::MAX)
+            .into_iter()
+            .map(|app| app.name.as_str())
+            .collect();
+        assert_eq!(names, ["Atom", "blender", "Zed"]);
+    }
 }

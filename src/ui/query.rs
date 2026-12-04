@@ -1,4 +1,4 @@
-use crownui::prelude::Cx;
+use crownui::prelude::{Cx, Vector};
 
 use super::state::Launcher;
 use crate::{
@@ -6,7 +6,8 @@ use crate::{
     search::{Query, Results, Selection},
 };
 
-/// More than the list ever shows.
+/// The most apps a search lists, so a plugin's answer stays in view. An empty query lists
+/// every installed app instead.
 const APP_RESULTS: usize = 12;
 
 /// Changes the query and searches again: the apps at once, the plugins as they answer.
@@ -25,10 +26,24 @@ pub fn edit(cx: &mut Cx, launcher: Launcher, change: impl FnOnce(&mut String)) {
 /// selected.
 pub fn list_apps(cx: &mut Cx, launcher: Launcher) {
     let query = launcher.query.get(cx);
+    let all = query.trim().is_empty();
+    let limit = if all { usize::MAX } else { APP_RESULTS };
     let found = launcher.catalog.with(cx, |catalog| {
-        let apps = catalog.search(&Query::new(&query), APP_RESULTS);
+        let apps = catalog.search(&Query::new(&query), limit);
         Results::new(&query, &apps)
     });
+    let rows = if all {
+        found
+            .sections
+            .iter()
+            .map(|section| section.rows.len())
+            .sum()
+    } else {
+        0
+    };
     launcher.results.set(cx, found);
     launcher.selection.set(cx, Selection::default());
+    launcher.list_count.set(cx, rows);
+    launcher.list_revision.update(cx, |revision| *revision += 1);
+    launcher.list_scroll.scroll_to_offset(cx, Vector::ZERO);
 }
