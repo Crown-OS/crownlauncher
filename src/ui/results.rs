@@ -8,12 +8,11 @@ use crownui::prelude::{
 use super::{
     activate::activate,
     images::app_icon,
-    metrics::{LIST_HEIGHT, LIST_PADDING, ROW_RADIUS},
+    metrics::{LIST_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_RADIUS},
     state::Launcher,
 };
 use crate::search::{Hit, Row, RowIcon, Section, Selection};
 
-const ROW: f32 = 44.0;
 const HEADER: f32 = 32.0;
 const ICON: f32 = 22.0;
 const SYMBOL: f32 = 17.0;
@@ -23,9 +22,9 @@ const EMPTY: &str = "No Results";
 
 /// The sections that fit the list.
 pub fn fitted(runtime: &mut Runtime, launcher: Launcher) -> Vec<Section> {
-    launcher
-        .results
-        .with(runtime, |results| results.fit(LIST_HEIGHT, HEADER, ROW))
+    launcher.results.with(runtime, |results| {
+        results.fit(LIST_HEIGHT, HEADER, ROW_HEIGHT)
+    })
 }
 
 /// The hit of the highlighted row, if any row is shown.
@@ -102,7 +101,7 @@ fn header(launcher: Launcher, name: String) -> impl View {
             .text_color(bind(move |runtime| launcher.palette(runtime).muted)),
     )
     .h(HEADER)
-    .px(10.0)
+    .px(16.0)
     .pt(6.0)
     .items_center()
 }
@@ -160,8 +159,8 @@ fn result_row(launcher: Launcher, row: Row, index: usize) -> AnyView {
         .items_center();
     let hit = row.hit;
     hstack((row_icon(launcher, row.icon), words, accessory))
-        .h(ROW)
-        .px(10.0)
+        .h(ROW_HEIGHT)
+        .px(16.0)
         .items_center()
         .rounded(ROW_RADIUS)
         .bg(bind(move |runtime| {
