@@ -12,10 +12,11 @@ const VIBRANCY: f32 = 1.7;
 const HALO_RADIUS: f32 = 30.0;
 const HALO_OFFSET: f32 = 12.0;
 
-/// The compositor's part at `reveal`: blur and halo come up with the launcher, squared so they
-/// are gone before it is and never frost an empty patch of desktop.
+/// The compositor's part at `reveal`: blur and halo come up with the launcher and follow its
+/// fade closely (`reveal^1.5`), so the frost no longer dies long before the tint on the way out,
+/// but is still gone first and never frosts an empty patch of desktop.
 fn material(runtime: &mut Runtime, launcher: Launcher) -> Material {
-    let strength = launcher.reveal.get(runtime).clamp(0.0, 1.0).powi(2);
+    let strength = launcher.reveal.get(runtime).clamp(0.0, 1.0).powf(1.5);
     let halo = launcher.palette(runtime).halo;
     Material {
         corner_radius: 0.0,
