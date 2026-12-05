@@ -83,7 +83,7 @@ pub fn launch(app: &AppEntry) {
     if app.terminal {
         argv.insert(0, TERMINAL_LAUNCHER.to_owned());
     }
-    spawn_detached(argv, app.gpu);
+    spawn_detached(argv, app.gpu, &app.id.to_string());
 }
 
 #[cfg(test)]
