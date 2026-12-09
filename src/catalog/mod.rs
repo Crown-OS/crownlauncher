@@ -83,7 +83,9 @@ pub fn launch(app: &AppEntry) {
     if app.terminal {
         argv.insert(0, TERMINAL_LAUNCHER.to_owned());
     }
-    spawn_detached(argv, app.gpu);
+    let app_id = app.id.as_str();
+    let app_id = app_id.strip_suffix(".desktop").unwrap_or(app_id);
+    spawn_detached(argv, app.gpu, app_id);
 }
 
 #[cfg(test)]
