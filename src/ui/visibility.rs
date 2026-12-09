@@ -33,9 +33,11 @@ pub fn set(cx: &mut Cx, launcher: Launcher, shown: bool) {
     launcher.send(cx, PluginCommand::Shown(shown));
     if shown {
         cx.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
-        // Start every opening with a fresh field and the default list. The reset waits for
-        // the show (not the hide) so nothing changes under the closing animation.
-        query::edit(cx, launcher, String::clear);
+        // Start every opening with a fresh field and the default list, scrolled to the top.
+        // The reset waits for the show (not the hide) so nothing changes under the closing
+        // animation.
+        launcher.query.set(cx, String::new());
+        query::list_apps(cx, launcher);
         follow::rescan(cx, launcher);
     } else {
         cx.set_keyboard_interactivity(KeyboardInteractivity::None);
