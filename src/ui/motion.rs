@@ -45,7 +45,9 @@ impl Springs {
     fn presence() -> Self {
         Self {
             opening: Spring::new(0.14, 1.0),
-            closing: Spring::new(0.12, 1.0),
+            // Slower than the opening so the close no longer pops off the screen in a few
+            // frames; still critically damped, so it never overshoots below zero.
+            closing: Spring::new(0.22, 1.0),
         }
     }
 
@@ -181,6 +183,48 @@ mod tests {
         let peak = values.iter().copied().fold(0.0, f32::max);
         assert!((1.02..1.1).contains(&peak), "{peak}");
         assert!(rest < Duration::from_millis(1400), "{rest:?}");
+    }
+
+    /// Every value `channel` passes through closing from fully shown, and when.
+    fn close(springs: Springs) -> Vec<(Duration, f32)> {
+        let mut channel = Channel::new(springs);
+        channel.aim(1.0);
+        let mut now = Duration::ZERO;
+        loop {
+            let (_, moving) = channel.step(now);
+            if !moving {
+                break;
+            }
+            now += FRAME;
+        }
+        channel.aim(0.0);
+        let start = now;
+        let mut samples = Vec::new();
+        loop {
+            let (value, moving) = channel.step(now);
+            samples.push((now - start, value));
+            if !moving {
+                return samples;
+            }
+            now += FRAME;
+        }
+    }
+
+    #[test]
+    fn the_glass_fades_out_smoothly_over_at_least_a_few_frames() {
+        let samples = close(Springs::presence());
+        let below_half = samples
+            .iter()
+            .find(|(_, value)| *value < 0.5)
+            .map(|(at, _)| *at);
+        assert!(
+            below_half > Some(Duration::from_millis(60)),
+            "reveal fell below 0.5 after {below_half:?}"
+        );
+        assert!(
+            samples.iter().all(|(_, value)| *value >= 0.0),
+            "the closing spring must not overshoot"
+        );
     }
 
     #[test]
