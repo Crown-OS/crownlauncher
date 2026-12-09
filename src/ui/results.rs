@@ -31,18 +31,8 @@ pub fn fitted(runtime: &mut Runtime, launcher: Launcher) -> Vec<Section> {
 /// The hit of the highlighted row, if any row is shown.
 pub fn selected_hit(runtime: &mut Runtime, launcher: Launcher) -> Option<Hit> {
     let index = launcher.selection.get(runtime).0;
-    if launcher
-        .query
-        .with(runtime, |query| query.trim().is_empty())
-    {
-        return launcher.results.with(runtime, |results| {
-            results
-                .sections
-                .iter()
-                .flat_map(|section| section.rows.iter())
-                .nth(index)
-                .map(|row| row.hit.clone())
-        });
+    if !launcher.searching(runtime) {
+        return listed_app(runtime, launcher, index).map(|row| row.hit);
     }
     fitted(runtime, launcher)
         .into_iter()
@@ -54,22 +44,23 @@ pub fn selected_hit(runtime: &mut Runtime, launcher: Launcher) -> Option<Hit> {
 /// The rows the selection can reach: every listed app while the field is empty, the fitted
 /// rows of a search.
 pub fn selectable_rows(runtime: &mut Runtime, launcher: Launcher) -> usize {
-    if launcher
-        .query
-        .with(runtime, |query| query.trim().is_empty())
-    {
-        return launcher.results.with(runtime, |results| {
-            results
-                .sections
-                .iter()
-                .map(|section| section.rows.len())
-                .sum()
-        });
+    if !launcher.searching(runtime) {
+        return launcher.list_count.get(runtime);
     }
     fitted(runtime, launcher)
         .iter()
         .map(|section| section.rows.len())
         .sum()
+}
+
+/// The app at `index` of the list behind the empty field.
+fn listed_app(runtime: &mut Runtime, launcher: Launcher, index: usize) -> Option<Row> {
+    launcher.results.with(runtime, |results| {
+        results
+            .sections
+            .first()
+            .and_then(|section| section.rows.get(index).cloned())
+    })
 }
 
 /// What a hit is, as the row's far end and the footer name it.
@@ -84,21 +75,21 @@ pub fn results(launcher: Launcher) -> impl View {
     keyed(
         move |runtime| {
             let query = launcher.query.get(runtime);
-            if query.trim().is_empty() {
+            if !launcher.searching(runtime) {
                 let name = launcher.results.with(runtime, |results| {
                     results.sections.first().map(|section| section.name.clone())
                 });
-                return (query, name, Vec::new());
+                return (query, name, None);
             }
-            (query, None, fitted(runtime, launcher))
+            (query, None, Some(fitted(runtime, launcher)))
         },
-        move |_, (query, name, sections)| -> AnyView {
-            if query.trim().is_empty() {
+        move |_, (_, name, sections)| -> AnyView {
+            let Some(sections) = sections else {
                 return match name {
                     Some(name) => all_apps(launcher, name),
                     None => empty(launcher),
                 };
-            }
+            };
             if sections.is_empty() {
                 return empty(launcher);
             }
@@ -133,15 +124,10 @@ fn all_apps(launcher: Launcher, name: String) -> AnyView {
     let list = lazy_list(
         launcher.list_count,
         launcher.list_revision,
-        ROW,
+        ROW_HEIGHT,
         move |cx, index| {
-            let row = launcher.results.with(cx, |results| {
-                results
-                    .sections
-                    .first()
-                    .and_then(|section| section.rows.get(index).cloned())
-            });
-            row.map(|row| result_row(launcher, row, index))
+            listed_app(cx, launcher, index)
+                .map(|row| result_row(launcher, row, index))
                 .unwrap_or_else(|| vstack(()).boxed())
         },
     )

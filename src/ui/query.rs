@@ -26,18 +26,14 @@ pub fn edit(cx: &mut Cx, launcher: Launcher, change: impl FnOnce(&mut String)) {
 /// selected.
 pub fn list_apps(cx: &mut Cx, launcher: Launcher) {
     let query = launcher.query.get(cx);
-    let all = query.trim().is_empty();
+    let all = !launcher.searching(cx);
     let limit = if all { usize::MAX } else { APP_RESULTS };
     let found = launcher.catalog.with(cx, |catalog| {
         let apps = catalog.search(&Query::new(&query), limit);
         Results::new(&query, &apps)
     });
     let rows = if all {
-        found
-            .sections
-            .iter()
-            .map(|section| section.rows.len())
-            .sum()
+        found.sections.first().map_or(0, |apps| apps.rows.len())
     } else {
         0
     };
