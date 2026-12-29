@@ -71,7 +71,8 @@ impl Results {
         }
     }
 
-    /// Takes a provider's answer if it is for this query; returns whether anything changed.
+    /// Returns true for a changed section or a new provider. A first empty
+    /// answer reserves the provider's place for later results.
     pub fn answer(&mut self, answer: SearchResults) -> bool {
         let Some(apply) = self.prepare_answer(answer) else {
             return false;
@@ -146,6 +147,21 @@ impl Results {
     /// each row `row`. Every source gets its first row before any gets a second, so a long list
     /// of apps never crowds out a plugin's answer.
     pub fn fit(&self, budget: f32, header: f32, row: f32) -> Vec<Section> {
+        self.fitted_sections(budget, header, row)
+            .map(|(section, rows)| Section {
+                source: section.source.clone(),
+                name: section.name.clone(),
+                rows: rows.to_vec(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn fitted_sections(
+        &self,
+        budget: f32,
+        header: f32,
+        row: f32,
+    ) -> impl Iterator<Item = (&Section, &[Row])> {
         let mut left = budget;
         let mut shown: Vec<usize> = Vec::with_capacity(self.sections.len());
         for _ in &self.sections {
@@ -169,12 +185,7 @@ impl Results {
         shown
             .into_iter()
             .zip(&self.sections)
-            .map(|(count, section)| Section {
-                source: section.source.clone(),
-                name: section.name.clone(),
-                rows: section.rows[..count].to_vec(),
-            })
-            .collect()
+            .map(|(count, section)| (section, &section.rows[..count]))
     }
 }
 

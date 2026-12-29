@@ -12,7 +12,7 @@ use super::{
     metrics::{LIST_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_RADIUS},
     state::Launcher,
 };
-use crate::search::{Hit, Row, RowIcon, Section, Selection};
+use crate::search::{Hit, Results, Row, RowIcon, Section, Selection};
 
 const HEADER: f32 = 32.0;
 const ICON: f32 = 22.0;
@@ -28,17 +28,21 @@ pub fn fitted(runtime: &mut Runtime, launcher: Launcher) -> Vec<Section> {
     })
 }
 
+pub(super) fn visible_rows(results: &Results) -> impl Iterator<Item = &Row> {
+    results
+        .fitted_sections(LIST_HEIGHT, HEADER, ROW_HEIGHT)
+        .flat_map(|(_, rows)| rows)
+}
+
 /// The hit of the highlighted row, if any row is shown.
 pub fn selected_hit(runtime: &mut Runtime, launcher: Launcher) -> Option<Hit> {
     let index = launcher.selection.get(runtime).0;
     if !launcher.searching(runtime) {
         return listed_app(runtime, launcher, index).map(|row| row.hit);
     }
-    fitted(runtime, launcher)
-        .into_iter()
-        .flat_map(|section| section.rows)
-        .nth(index)
-        .map(|row| row.hit)
+    launcher.results.with(runtime, |results| {
+        visible_rows(results).nth(index).map(|row| row.hit.clone())
+    })
 }
 
 /// The rows the selection can reach: every listed app while the field is empty, the fitted
@@ -47,10 +51,9 @@ pub fn selectable_rows(runtime: &mut Runtime, launcher: Launcher) -> usize {
     if !launcher.searching(runtime) {
         return launcher.list_count.get(runtime);
     }
-    fitted(runtime, launcher)
-        .iter()
-        .map(|section| section.rows.len())
-        .sum()
+    launcher
+        .results
+        .with(runtime, |results| visible_rows(results).count())
 }
 
 /// The app at `index` of the list behind the empty field.

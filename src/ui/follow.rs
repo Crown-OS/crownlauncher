@@ -8,12 +8,12 @@ use tokio::sync::{
     watch,
 };
 
-use super::{query, state::Launcher, visibility};
+use super::{query, results::visible_rows, state::Launcher, visibility};
 use crate::{
     catalog::{Catalog, SharedCatalog},
     ipc::OutputRequests,
     plugins::PluginLink,
-    search::Results,
+    search::{Results, Selection},
 };
 
 #[cfg(test)]
@@ -71,16 +71,37 @@ fn follow_answers(
         let Some(answer) = answer else {
             return;
         };
-        if launcher.shown.get(cx) {
-            update_results(cx, launcher.results, answer);
+        if launcher.shown.get(cx) && launcher.searching(cx) {
+            update_results(cx, launcher.results, launcher.selection, answer);
         }
         follow_answers(cx, launcher, answers);
     });
 }
 
-fn update_results(runtime: &mut Runtime, results: Signal<Results>, answer: SearchResults) {
-    if let Some(apply) = results.with(runtime, |current| current.prepare_answer(answer)) {
-        results.update(runtime, apply);
+fn update_results(
+    runtime: &mut Runtime,
+    results: Signal<Results>,
+    selection: Signal<Selection>,
+    answer: SearchResults,
+) {
+    let Some(apply) = results.with(runtime, |current| current.prepare_answer(answer)) else {
+        return;
+    };
+    let previous = selection.get(runtime);
+    let mut next = Selection::default();
+    results.update(runtime, |current| {
+        let selected = visible_rows(current)
+            .nth(previous.0)
+            .map(|row| row.hit.clone());
+        apply(current);
+        if let Some(hit) = selected
+            && let Some(index) = visible_rows(current).position(|row| row.hit == hit)
+        {
+            next = Selection(index);
+        }
+    });
+    if next != previous {
+        selection.set(runtime, next);
     }
 }
 
