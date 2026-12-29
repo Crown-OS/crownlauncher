@@ -141,8 +141,9 @@ impl Results {
             .into_iter()
             .zip(&self.sections)
             .map(|(count, section)| Section {
+                source: section.source.clone(),
+                name: section.name.clone(),
                 rows: section.rows[..count].to_vec(),
-                ..section.clone()
             })
             .collect()
     }
@@ -232,6 +233,18 @@ mod tests {
         assert_eq!(counts(200.0), [4, 2]);
         assert_eq!(counts(50.0), [1]);
         assert!(counts(30.0).is_empty());
+    }
+
+    #[test]
+    fn fitting_a_long_answer_keeps_its_identity_and_the_hidden_rows() {
+        let mut results = Results::new("term", &[]);
+        results.answer(answer("term", "docs", &["one", "two", "three"]));
+        let visible = results.fit(40.0, 20.0, 20.0);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].source, "dev.test/docs");
+        assert_eq!(visible[0].name, "DOCS");
+        assert_eq!(visible[0].rows, results.sections[0].rows[..1]);
+        assert_eq!(results.fit(80.0, 20.0, 20.0), results.sections);
     }
 
     #[test]
