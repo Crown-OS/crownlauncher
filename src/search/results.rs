@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crownplugin_proto::{HitKey, SearchResults};
 
 use crate::catalog::{AppEntry, DesktopId};
@@ -41,6 +43,7 @@ pub struct Section {
 pub struct Results {
     pub query: String,
     pub sections: Vec<Section>,
+    provider_order: HashMap<String, usize>,
 }
 
 impl Results {
@@ -56,6 +59,7 @@ impl Results {
             .collect();
         Self {
             query: query.to_owned(),
+            provider_order: HashMap::new(),
             sections: (!rows.is_empty())
                 .then(|| Section {
                     source: String::new(),
@@ -87,15 +91,23 @@ impl Results {
                 subtitle: hit.subtitle,
             })
             .collect();
-        let existing = self
-            .sections
-            .iter()
-            .position(|section| section.source == source);
-        match (existing, rows.is_empty()) {
-            (Some(index), true) => {
+        let next_rank = self.provider_order.len() + 1;
+        let rank = *self
+            .provider_order
+            .entry(source.clone())
+            .or_insert(next_rank);
+        // Rank zero belongs to the applications, even when no app matches.
+        let position = self.sections.binary_search_by_key(&rank, |section| {
+            self.provider_order
+                .get(&section.source)
+                .copied()
+                .unwrap_or_default()
+        });
+        match (position, rows.is_empty()) {
+            (Ok(index), true) => {
                 self.sections.remove(index);
             }
-            (Some(index), false) => {
+            (Ok(index), false) => {
                 let section = &mut self.sections[index];
                 if section.name == answer.name && section.rows == rows {
                     return false;
@@ -103,12 +115,15 @@ impl Results {
                 section.name = answer.name;
                 section.rows = rows;
             }
-            (None, true) => return false,
-            (None, false) => self.sections.push(Section {
-                source,
-                name: answer.name,
-                rows,
-            }),
+            (Err(_), true) => return rank == next_rank,
+            (Err(index), false) => self.sections.insert(
+                index,
+                Section {
+                    source,
+                    name: answer.name,
+                    rows,
+                },
+            ),
         }
         true
     }
@@ -211,6 +226,23 @@ mod tests {
         let shown = results.fit(80.0, 20.0, 20.0);
         let headers: Vec<_> = shown.iter().map(|section| section.name.as_str()).collect();
         assert_eq!(headers, ["Installed", "REMOTE"]);
+    }
+
+    #[test]
+    fn a_returning_provider_keeps_its_first_place_even_with_room_for_one_row() {
+        for first in [&["First"][..], &[]] {
+            let mut results = Results::new("term", &[]);
+            results.answer(answer("term", "local", first));
+            results.answer(answer("term", "remote", &["Guide"]));
+            results.answer(answer("term", "local", &[]));
+            assert!(!results.answer(answer("term", "local", &[])));
+            assert_eq!(results.fit(40.0, 20.0, 20.0)[0].name, "REMOTE");
+            assert!(results.answer(answer("term", "local", &["Terminal"])));
+            let shown = results.fit(40.0, 20.0, 20.0);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].name, "LOCAL");
+            assert_eq!(shown[0].rows[0].title, "Terminal");
+        }
     }
 
     #[test]
