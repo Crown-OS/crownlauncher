@@ -73,8 +73,21 @@ impl Results {
 
     /// Takes a provider's answer if it is for this query; returns whether anything changed.
     pub fn answer(&mut self, answer: SearchResults) -> bool {
-        if answer.query != self.query {
+        let Some(apply) = self.prepare_answer(answer) else {
             return false;
+        };
+        apply(self);
+        true
+    }
+
+    /// Prepare an immediate in-place update. A stale or duplicate answer must
+    /// leave the UI signal untouched.
+    pub(crate) fn prepare_answer(
+        &self,
+        answer: SearchResults,
+    ) -> Option<impl FnOnce(&mut Self) + use<>> {
+        if answer.query != self.query {
+            return None;
         }
         let source = format!("{}/{}", answer.plugin, answer.provider);
         let rows: Vec<Row> = answer
@@ -92,10 +105,11 @@ impl Results {
             })
             .collect();
         let next_rank = self.provider_order.len() + 1;
-        let rank = *self
+        let rank = self
             .provider_order
-            .entry(source.clone())
-            .or_insert(next_rank);
+            .get(&source)
+            .copied()
+            .unwrap_or(next_rank);
         // Rank zero belongs to the applications, even when no app matches.
         let position = self.sections.binary_search_by_key(&rank, |section| {
             self.provider_order
@@ -103,29 +117,29 @@ impl Results {
                 .copied()
                 .unwrap_or_default()
         });
-        match (position, rows.is_empty()) {
-            (Ok(index), true) => {
-                self.sections.remove(index);
-            }
-            (Ok(index), false) => {
-                let section = &mut self.sections[index];
-                if section.name == answer.name && section.rows == rows {
-                    return false;
-                }
-                section.name = answer.name;
-                section.rows = rows;
-            }
-            (Err(_), true) => return rank == next_rank,
-            (Err(index), false) => self.sections.insert(
-                index,
-                Section {
-                    source,
-                    name: answer.name,
-                    rows,
-                },
-            ),
+        let section = Section {
+            source,
+            name: answer.name,
+            rows,
+        };
+        match position {
+            Ok(index) if self.sections[index] == section => return None,
+            Err(_) if section.rows.is_empty() && rank != next_rank => return None,
+            _ => {}
         }
-        true
+        Some(move |results: &mut Self| {
+            if rank == next_rank {
+                results.provider_order.insert(section.source.clone(), rank);
+            }
+            match (position, section.rows.is_empty()) {
+                (Ok(index), true) => {
+                    results.sections.remove(index);
+                }
+                (Ok(index), false) => results.sections[index] = section,
+                (Err(index), false) => results.sections.insert(index, section),
+                (Err(_), true) => {}
+            }
+        })
     }
 
     /// The sections cut down to what fits `budget` pixels, each header costing `header` and

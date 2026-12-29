@@ -2,7 +2,7 @@
 //! the installed apps.
 
 use crownplugin_proto::SearchResults;
-use crownui::prelude::Cx;
+use crownui::prelude::{Cx, Runtime, Signal};
 use tokio::sync::{
     broadcast::{self, error::RecvError},
     watch,
@@ -13,7 +13,11 @@ use crate::{
     catalog::{Catalog, SharedCatalog},
     ipc::OutputRequests,
     plugins::PluginLink,
+    search::Results,
 };
+
+#[cfg(test)]
+mod tests;
 
 /// What a launcher window follows from outside its UI.
 pub struct Links {
@@ -68,13 +72,16 @@ fn follow_answers(
             return;
         };
         if launcher.shown.get(cx) {
-            let mut results = launcher.results.get(cx);
-            if results.answer(answer) {
-                launcher.results.set(cx, results);
-            }
+            update_results(cx, launcher.results, answer);
         }
         follow_answers(cx, launcher, answers);
     });
+}
+
+fn update_results(runtime: &mut Runtime, results: Signal<Results>, answer: SearchResults) {
+    if let Some(apply) = results.with(runtime, |current| current.prepare_answer(answer)) {
+        results.update(runtime, apply);
+    }
 }
 
 /// Takes each catalog published for every window. The list of every app follows; a search under
