@@ -92,16 +92,15 @@ fn first_non_default_environment(gpus: &[GpuDescription]) -> Environment {
     else {
         return Vec::new();
     };
-    let texts: Vec<&str> = flattened
+    let (pairs, _) = flattened.as_chunks::<2>();
+    pairs
         .iter()
-        .filter_map(|item| match item {
-            Value::Str(text) => Some(text.as_str()),
+        .filter_map(|pair| match pair {
+            [Value::Str(key), Value::Str(value)] => {
+                Some((key.as_str().to_owned(), value.as_str().to_owned()))
+            }
             _ => None,
         })
-        .collect();
-    texts
-        .chunks_exact(2)
-        .map(|pair| (pair[0].to_owned(), pair[1].to_owned()))
         .collect()
 }
 
@@ -172,6 +171,15 @@ mod tests {
         assert_eq!(
             first_non_default_environment(&gpus),
             pairs(&[("DRI_PRIME", "1")])
+        );
+    }
+
+    #[test]
+    fn an_empty_gpu_value_preserves_the_following_pair() {
+        let gpus = [gpu("AMD", false, &["EMPTY", "", "DRI_PRIME", "1"])];
+        assert_eq!(
+            first_non_default_environment(&gpus),
+            pairs(&[("EMPTY", ""), ("DRI_PRIME", "1")])
         );
     }
 
