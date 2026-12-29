@@ -95,8 +95,14 @@ impl Results {
             (Some(index), true) => {
                 self.sections.remove(index);
             }
-            (Some(index), false) if self.sections[index].rows == rows => return false,
-            (Some(index), false) => self.sections[index].rows = rows,
+            (Some(index), false) => {
+                let section = &mut self.sections[index];
+                if section.name == answer.name && section.rows == rows {
+                    return false;
+                }
+                section.name = answer.name;
+                section.rows = rows;
+            }
             (None, true) => return false,
             (None, false) => self.sections.push(Section {
                 source,
@@ -191,6 +197,19 @@ mod tests {
             results.sections.is_empty(),
             "an empty answer withdraws the section"
         );
+    }
+
+    #[test]
+    fn a_renamed_provider_updates_its_header_without_reordering_results() {
+        let mut results = Results::new("term", &[]);
+        results.answer(answer("term", "local", &["Terminal"]));
+        results.answer(answer("term", "remote", &["Terminal guide"]));
+        let mut renamed = answer("term", "local", &["Terminal"]);
+        renamed.name = "Installed".into();
+        assert!(results.answer(renamed));
+        let shown = results.fit(80.0, 20.0, 20.0);
+        let headers: Vec<_> = shown.iter().map(|section| section.name.as_str()).collect();
+        assert_eq!(headers, ["Installed", "REMOTE"]);
     }
 
     #[test]
