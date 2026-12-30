@@ -10,6 +10,7 @@ const APPS_SECTION: &str = "Applications";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
     App(DesktopId),
+    Settings(crownos_actions_core::settings::Page),
     Plugin(HitKey),
 }
 
@@ -31,13 +32,13 @@ pub struct Row {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
-    /// `plugin/provider`, or empty for the applications.
+    /// Empty for applications, `settings` for pages, or `plugin/provider`.
     pub source: String,
     pub name: String,
     pub rows: Vec<Row>,
 }
 
-/// Everything found for one query: the applications first, then each plugin provider in the
+/// Everything found for one query: applications and pages first, then each plugin provider in the
 /// order its first answer arrived.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Results {
@@ -69,6 +70,32 @@ impl Results {
                 .into_iter()
                 .collect(),
         }
+    }
+
+    pub(crate) fn add_settings(&mut self, query: &super::Query, app: &AppEntry) {
+        let mut matches: Vec<_> = app
+            .settings_pages
+            .iter()
+            .filter_map(|(page, name, key)| Some((query.score(key)?, *page, name)))
+            .collect();
+        if matches.is_empty() {
+            return;
+        }
+        matches.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
+        let rows = matches
+            .into_iter()
+            .map(|(_, page, name)| Row {
+                hit: Hit::Settings(page),
+                title: name.clone(),
+                subtitle: app.name.clone(),
+                icon: RowIcon::App(app.id.clone()),
+            })
+            .collect();
+        self.sections.push(Section {
+            source: "settings".to_owned(),
+            name: "Settings".to_owned(),
+            rows,
+        });
     }
 
     /// Returns true for a changed section or a new provider. A first empty
@@ -111,7 +138,7 @@ impl Results {
             .get(&source)
             .copied()
             .unwrap_or(next_rank);
-        // Rank zero belongs to the applications, even when no app matches.
+        // Local sections share rank zero.
         let position = self.sections.binary_search_by_key(&rank, |section| {
             self.provider_order
                 .get(&section.source)
@@ -207,6 +234,34 @@ mod tests {
     use crownplugin_proto::SearchHit;
 
     use super::*;
+
+    #[test]
+    fn only_declared_settings_pages_join_nonempty_searches()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::catalog::{Catalog, scan};
+        use crownos_actions_core::settings::Page;
+        let path = std::env::temp_dir().join(format!("launcher-actions-{}", std::process::id()));
+        std::fs::create_dir(&path)?;
+        let desktop = path.join("crownos-settings.desktop");
+        std::fs::write(
+            &desktop,
+            "[Desktop Entry]\nType=Application\nName=Settings\nExec=crownsettings\nActions=OpenSound;OpenDisplay;OpenSound;\n[Desktop Action OpenSound]\nName=Sound Settings\nExec=crownsettings sound\n[Desktop Action OpenDisplay]\nName=Display Settings\nExec=crownsettings --plugin other\n[Desktop Action OpenNetwork]\nName=Network Settings\nExec=crownsettings network\n",
+        )?;
+        let catalog = Catalog::new(scan(std::slice::from_ref(&path)));
+        std::fs::remove_file(desktop)?;
+        std::fs::remove_dir(path)?;
+        let app = catalog.get("crownos-settings").ok_or("no settings")?;
+        assert_eq!(app.settings_pages.len(), 1);
+        let mut results = Results::new("sound", &[]);
+        results.add_settings(&crate::search::Query::new("sound"), app);
+        assert!(results.answer(answer("sound", "test", &["Sound plugin"])));
+        assert_eq!(results.sections[0].rows[0].hit, Hit::Settings(Page::Sound));
+        assert_eq!(results.sections.len(), 2);
+        let mut empty = Results::new("", &[]);
+        empty.add_settings(&crate::search::Query::new(""), app);
+        assert!(empty.sections.is_empty());
+        Ok(())
+    }
 
     fn answer(query: &str, provider: &str, titles: &[&str]) -> SearchResults {
         SearchResults {

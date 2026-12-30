@@ -321,6 +321,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "capture",
+ "crownos-actions-core",
  "crownos-ipc",
  "crownplugin-proto",
  "crownplugin-view",
@@ -340,6 +341,14 @@ dependencies = [
  "tokio",
  "view",
  "zbus",
+]
+
+[[package]]
+name = "crownos-actions-core"
+version = "0.1.0"
+dependencies = [
+ "crownos-ipc",
+ "serde",
 ]
 
 [[package]]

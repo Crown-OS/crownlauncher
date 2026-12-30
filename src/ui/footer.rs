@@ -17,7 +17,7 @@ const KEY_GLYPH: f32 = 12.0;
 
 fn primary_action(hit: &Hit) -> String {
     let verb = match hit {
-        Hit::App(_) => "Open",
+        Hit::App(_) | Hit::Settings(_) => "Open",
         Hit::Plugin(_) => "Run",
     };
     format!("{verb} {}", kind(hit))

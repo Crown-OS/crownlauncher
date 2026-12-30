@@ -120,6 +120,7 @@ mod tests {
             gpu: GpuPreference::Default,
             categories: Vec::new(),
             keys: vec![SearchKey::new(name)],
+            settings_pages: Vec::new(),
         }
     }
 
