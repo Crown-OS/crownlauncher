@@ -10,6 +10,7 @@ const APPS_SECTION: &str = "Applications";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
     App(DesktopId),
+    Directory(crownos_actions_core::desktop::OpenDirectory),
     Settings(crownos_actions_core::settings::Page),
     Plugin(HitKey),
 }
@@ -32,7 +33,7 @@ pub struct Row {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
-    /// Empty for applications, `settings` for pages, or `plugin/provider`.
+    /// Empty for applications, `settings` or `files` for local actions, or `plugin/provider`.
     pub source: String,
     pub name: String,
     pub rows: Vec<Row>,
@@ -114,7 +115,7 @@ impl Results {
         &self,
         answer: SearchResults,
     ) -> Option<impl FnOnce(&mut Self) + use<>> {
-        if answer.query != self.query {
+        if answer.query != self.query || super::directory::is_directory_query(&self.query) {
             return None;
         }
         let source = format!("{}/{}", answer.plugin, answer.provider);

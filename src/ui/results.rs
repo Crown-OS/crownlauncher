@@ -70,6 +70,7 @@ fn listed_app(runtime: &mut Runtime, launcher: Launcher, index: usize) -> Option
 pub fn kind(hit: &Hit) -> &'static str {
     match hit {
         Hit::App(_) => "Application",
+        Hit::Directory(_) => "Folder",
         Hit::Settings(_) => "Settings Page",
         Hit::Plugin(_) => "Command",
     }
