@@ -1,7 +1,8 @@
 //! Opening and closing as two springs, stepped on the UI thread so the compositor's blur follows
 //! the glass. `presence` fades the glass and its blur in quickly without overshooting, and
 //! `settle` drops the contents into place with a little bounce. Retargeting keeps each
-//! spring's velocity, so reversing mid-way swings back instead of jumping.
+//! spring's velocity, so reversing mid-way swings back instead of jumping. The user's motion
+//! policy decides how long both take; without motion they land with the next frame.
 //!
 //! The glass itself never moves: the compositor redraws the blur behind any glass whose shape
 //! changes, which it cannot do at the display's rate. Its contents drop in instead, a paint-only
@@ -9,7 +10,7 @@
 
 use std::time::Duration;
 
-use crownui::prelude::{Cx, Runtime, Spring};
+use crownui::prelude::{Cx, MotionPolicy, Runtime, Spring};
 use motion::{Animation, Curve};
 
 use super::state::Launcher;
@@ -94,11 +95,16 @@ impl Channel {
     }
 
     /// The value at `now`, and whether it is still moving.
-    fn step(&mut self, now: Duration) -> (f32, bool) {
-        if let Some(target) = self.aim.take() {
-            self.animation = self
-                .animation
-                .retarget(now, target, self.springs.toward(target));
+    fn step(&mut self, now: Duration, policy: MotionPolicy) -> (f32, bool) {
+        let target = self.target();
+        let written = self.springs.toward(target);
+        let aimed = self.aim.take().is_some();
+        match policy.resolve(written) {
+            Some(curve) if aimed => {
+                self.animation = self.animation.retarget(now, target, curve);
+            }
+            Some(_) => {}
+            None => self.animation = Animation::new(target, target, 0.0, now, written),
         }
         let sample = self.animation.sample(now);
         (sample.value, !sample.finished)
@@ -136,9 +142,13 @@ pub fn reveal(cx: &mut Cx, launcher: Launcher, shown: bool) {
 }
 
 fn frame(cx: &mut Cx, launcher: Launcher, now: Duration) {
+    let policy = cx.motion_policy().get(cx);
     let ((presence, fading), (settle, settling)) = launcher.motion.update(cx, |motion| {
         motion.scheduled = false;
-        (motion.presence.step(now), motion.settle.step(now))
+        (
+            motion.presence.step(now, policy),
+            motion.settle.step(now, policy),
+        )
     });
     launcher.reveal.set(cx, presence);
     launcher.settle.set(cx, settle);
@@ -150,18 +160,31 @@ fn frame(cx: &mut Cx, launcher: Launcher, now: Duration) {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use crowntest::TestApp;
+    use crownui::{
+        kit::{Theme, provide_theme},
+        prelude::component,
+    };
+
     use super::*;
+    use crate::ui::{Observers, overlay};
 
     const FRAME: Duration = Duration::from_millis(8);
 
     /// Every value `channel` passes through opening, and when it came to rest.
     fn open(springs: Springs) -> (Vec<f32>, Duration) {
+        open_under(springs, MotionPolicy::Standard)
+    }
+
+    fn open_under(springs: Springs, policy: MotionPolicy) -> (Vec<f32>, Duration) {
         let mut channel = Channel::new(springs);
         channel.aim(1.0);
         let mut now = Duration::ZERO;
         let mut values = Vec::new();
         loop {
-            let (value, moving) = channel.step(now);
+            let (value, moving) = channel.step(now, policy);
             values.push(value);
             if !moving {
                 return (values, now);
@@ -191,7 +214,7 @@ mod tests {
         channel.aim(1.0);
         let mut now = Duration::ZERO;
         loop {
-            let (_, moving) = channel.step(now);
+            let (_, moving) = channel.step(now, MotionPolicy::Standard);
             if !moving {
                 break;
             }
@@ -201,7 +224,7 @@ mod tests {
         let start = now;
         let mut samples = Vec::new();
         loop {
-            let (value, moving) = channel.step(now);
+            let (value, moving) = channel.step(now, MotionPolicy::Standard);
             samples.push((now - start, value));
             if !moving {
                 return samples;
@@ -231,13 +254,75 @@ mod tests {
     fn reversing_mid_way_keeps_moving_smoothly() {
         let mut channel = Channel::new(Springs::settle());
         channel.aim(1.0);
-        let (before, _) = channel.step(Duration::ZERO);
-        let (opened, _) = channel.step(Duration::from_millis(120));
+        let (before, _) = channel.step(Duration::ZERO, MotionPolicy::Standard);
+        let (opened, _) = channel.step(Duration::from_millis(120), MotionPolicy::Standard);
         channel.aim(0.0);
-        let (reversed, _) = channel.step(Duration::from_millis(120));
-        let (after, _) = channel.step(Duration::from_millis(128));
+        let (reversed, _) = channel.step(Duration::from_millis(120), MotionPolicy::Standard);
+        let (after, _) = channel.step(Duration::from_millis(128), MotionPolicy::Standard);
         assert!(before < opened);
         assert_eq!(opened, reversed);
         assert!((after - reversed).abs() < 0.1, "{reversed} -> {after}");
+    }
+
+    #[test]
+    fn the_policy_decides_how_long_the_opening_takes() {
+        let rest = |policy| open_under(Springs::presence(), policy).1;
+        assert!(rest(MotionPolicy::Snappy) < rest(MotionPolicy::Standard));
+        assert!(rest(MotionPolicy::Standard) < rest(MotionPolicy::Smooth));
+        assert_eq!(
+            open_under(Springs::settle(), MotionPolicy::None),
+            (vec![1.0], Duration::ZERO)
+        );
+    }
+
+    /// A launcher that follows nothing, and the handles to it.
+    fn mounted() -> (TestApp, Launcher) {
+        let handles = Rc::new(Cell::new(None));
+        let mounted = Rc::clone(&handles);
+        let view = component(move |cx| {
+            let theme = provide_theme(cx, Theme::dark());
+            let launcher = Launcher::new(cx, theme, Observers::default());
+            mounted.set(Some(launcher));
+            overlay(launcher)
+        });
+        let app = TestApp::new(view);
+        match handles.get() {
+            Some(launcher) => (app, launcher),
+            None => panic!("the launcher was not mounted"),
+        }
+    }
+
+    fn revealed(app: &mut TestApp, launcher: Launcher) -> (f32, f32) {
+        let cx = app.ui().cx();
+        (launcher.reveal.get(cx), launcher.settle.get(cx))
+    }
+
+    #[test]
+    fn turning_motion_off_while_opening_lands_the_launcher_and_ends_the_frames() {
+        let (mut app, launcher) = mounted();
+        reveal(app.ui().cx(), launcher, true);
+        app.advance_ms(40);
+        let (presence, _) = revealed(&mut app, launcher);
+        assert!(presence > 0.0 && presence < 1.0, "{presence}");
+
+        app.set_motion_policy(MotionPolicy::None);
+        app.advance_ms(16);
+        assert_eq!(revealed(&mut app, launcher), (1.0, 1.0));
+        assert!(!app.ui().wants_animation_frame());
+
+        reveal(app.ui().cx(), launcher, false);
+        app.advance_ms(16);
+        assert_eq!(revealed(&mut app, launcher), (0.0, 0.0));
+        assert!(!app.ui().wants_animation_frame());
+
+        app.set_motion_policy(MotionPolicy::Standard);
+        reveal(app.ui().cx(), launcher, true);
+        app.advance_ms(16);
+        assert!(
+            revealed(&mut app, launcher).0 < 1.0,
+            "motion did not come back"
+        );
+        app.settle();
+        assert_eq!(revealed(&mut app, launcher), (1.0, 1.0));
     }
 }
