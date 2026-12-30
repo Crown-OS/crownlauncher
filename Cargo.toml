@@ -8,6 +8,7 @@ license = "MIT"
 repository = "https://github.com/crown-os/crownlauncher"
 
 [dependencies]
+crownos-actions-core = { path = "../crownos-actions/crates/core" }
 crownui = { git = "https://github.com/crown-os/crownui", default-features = false, features = ["wayland", "impeller", "static", "tokio"] }
 motion = { git = "https://github.com/crown-os/crownui" }
 crownos-ipc = { git = "https://github.com/crown-os/crownos-ipc", features = ["tokio"] }

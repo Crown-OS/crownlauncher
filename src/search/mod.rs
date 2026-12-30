@@ -1,3 +1,4 @@
+pub(crate) mod directory;
 mod results;
 mod score;
 

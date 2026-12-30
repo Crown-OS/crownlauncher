@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crownos_actions_core::settings::{OPEN_PAGE, Page};
 use freedesktop_entry_parser::{AttrSelector, Entry};
 
 use super::DesktopId;
@@ -25,6 +26,7 @@ pub struct AppEntry {
     pub gpu: GpuPreference,
     pub categories: Vec<String>,
     pub keys: Vec<SearchKey>,
+    pub settings_pages: Vec<(Page, String, SearchKey)>,
 }
 
 pub struct Environment<'a> {
@@ -59,7 +61,32 @@ impl AppEntry {
                     .map(|keyword| SearchKey::new(keyword)),
             )
             .collect();
+        let mut settings_pages = Vec::new();
+        if id.as_str() == "crownos-settings.desktop"
+            && section.attr("Exec") == Some(OPEN_PAGE.application)
+        {
+            let actions = section.attr("Actions").unwrap_or_default();
+            for (action, page) in [
+                ("OpenSound", Page::Sound),
+                ("OpenDisplay", Page::Display),
+                ("OpenNetwork", Page::Network),
+            ] {
+                if !actions.split(';').any(|key| key == action) {
+                    continue;
+                }
+                let name = format!("Desktop Action {action}");
+                let group = entry.section(name.as_str());
+                let expected = format!("{} {}", OPEN_PAGE.application, page.slug());
+                if group.attr("Exec") == Some(expected.as_str())
+                    && let Some(label) = localized(&group, "Name", environment.locale)
+                        .filter(|s| !s.trim().is_empty())
+                {
+                    settings_pages.push((page, label.to_owned(), SearchKey::new(label)));
+                }
+            }
+        }
         Some(Self {
+            settings_pages,
             comment: text("Comment").or_else(|| text("GenericName")),
             icon: text("Icon"),
             exec: section.attr("Exec").map(str::to_owned),

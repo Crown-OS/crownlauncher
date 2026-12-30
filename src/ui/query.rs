@@ -3,7 +3,7 @@ use crownui::prelude::{Cx, Vector};
 use super::state::Launcher;
 use crate::{
     plugins::PluginCommand,
-    search::{Query, Results, Selection},
+    search::{Query, Results, Selection, directory::is_directory_query},
 };
 
 /// The most apps a search lists, so a plugin's answer stays in view. An empty query lists
@@ -19,7 +19,9 @@ pub fn edit(cx: &mut Cx, launcher: Launcher, change: impl FnOnce(&mut String)) {
         return;
     }
     list_apps(cx, launcher);
-    launcher.send(cx, PluginCommand::Search(query));
+    if !is_directory_query(&query) {
+        launcher.send(cx, PluginCommand::Search(query));
+    }
 }
 
 /// Lists the apps matching the query afresh, dropping any plugin answers, with the top row
@@ -29,8 +31,16 @@ pub fn list_apps(cx: &mut Cx, launcher: Launcher) {
     let all = !launcher.searching(cx);
     let limit = if all { usize::MAX } else { APP_RESULTS };
     let found = launcher.catalog.with(cx, |catalog| {
-        let apps = catalog.search(&Query::new(&query), limit);
-        Results::new(&query, &apps)
+        if is_directory_query(&query) {
+            return Results::for_directory(&query, catalog);
+        }
+        let needle = Query::new(&query);
+        let apps = catalog.search(&needle, limit);
+        let mut results = Results::new(&query, &apps);
+        if !all && let Some(settings) = catalog.get("crownos-settings") {
+            results.add_settings(&needle, settings);
+        }
+        results
     });
     let rows = if all {
         found.sections.first().map_or(0, |apps| apps.rows.len())

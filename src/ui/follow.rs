@@ -2,18 +2,22 @@
 //! the installed apps.
 
 use crownplugin_proto::SearchResults;
-use crownui::prelude::Cx;
+use crownui::prelude::{Cx, Runtime, Signal};
 use tokio::sync::{
     broadcast::{self, error::RecvError},
     watch,
 };
 
-use super::{query, state::Launcher, visibility};
+use super::{query, results::visible_rows, state::Launcher, visibility};
 use crate::{
     catalog::{Catalog, SharedCatalog},
     ipc::OutputRequests,
     plugins::PluginLink,
+    search::{Results, Selection},
 };
+
+#[cfg(test)]
+mod tests;
 
 /// What a launcher window follows from outside its UI.
 pub struct Links {
@@ -67,14 +71,38 @@ fn follow_answers(
         let Some(answer) = answer else {
             return;
         };
-        if launcher.shown.get(cx) {
-            let mut results = launcher.results.get(cx);
-            if results.answer(answer) {
-                launcher.results.set(cx, results);
-            }
+        if launcher.shown.get(cx) && launcher.searching(cx) {
+            update_results(cx, launcher.results, launcher.selection, answer);
         }
         follow_answers(cx, launcher, answers);
     });
+}
+
+fn update_results(
+    runtime: &mut Runtime,
+    results: Signal<Results>,
+    selection: Signal<Selection>,
+    answer: SearchResults,
+) {
+    let Some(apply) = results.with(runtime, |current| current.prepare_answer(answer)) else {
+        return;
+    };
+    let previous = selection.get(runtime);
+    let mut next = Selection::default();
+    results.update(runtime, |current| {
+        let selected = visible_rows(current)
+            .nth(previous.0)
+            .map(|row| row.hit.clone());
+        apply(current);
+        if let Some(hit) = selected
+            && let Some(index) = visible_rows(current).position(|row| row.hit == hit)
+        {
+            next = Selection(index);
+        }
+    });
+    if next != previous {
+        selection.set(runtime, next);
+    }
 }
 
 /// Takes each catalog published for every window. The list of every app follows; a search under

@@ -120,6 +120,7 @@ mod tests {
             gpu: GpuPreference::Default,
             categories: Vec::new(),
             keys: vec![SearchKey::new(name)],
+            settings_pages: Vec::new(),
         }
     }
 
@@ -174,5 +175,39 @@ mod tests {
             .map(|app| app.name.as_str())
             .collect();
         assert_eq!(names, ["Atom", "blender", "Zed"]);
+    }
+
+    #[test]
+    fn absolute_paths_stay_local_and_require_the_files_handler() -> Result<(), &'static str> {
+        use crate::search::{
+            Hit, Results,
+            directory::{directory_provider, is_directory_query},
+        };
+        use std::path::Path;
+
+        let query = "/tmp/Folder with spaces & symbols";
+        assert!(is_directory_query(query));
+        assert!(!is_directory_query("file:///tmp"));
+        assert!(
+            Results::for_directory(query, &Catalog::default())
+                .sections
+                .is_empty()
+        );
+        let mut files = app("crownos-files", "Files");
+        files.exec = Some("crownos-files %U".into());
+        let catalog = Catalog::new(vec![files.clone()]);
+        let results = Results::for_directory(query, &catalog);
+        let Hit::Directory(directory) = &results.sections[0].rows[0].hit else {
+            return Err("missing directory action");
+        };
+        assert_eq!(directory.clone().into_path(), Path::new(query));
+        assert!(
+            Results::for_directory("relative", &catalog)
+                .sections
+                .is_empty()
+        );
+        files.exec = Some("other %U".into());
+        assert!(directory_provider(&Catalog::new(vec![files])).is_none());
+        Ok(())
     }
 }
